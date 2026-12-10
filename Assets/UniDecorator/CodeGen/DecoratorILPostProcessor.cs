@@ -71,6 +71,11 @@ namespace UniDecorator.CodeGen
                 {
                     if (hasSymbols)
                     {
+                        // ReadSymbols must be set explicitly: Cecil ignores
+                        // SymbolReaderProvider/SymbolStream without it, which
+                        // would silently drop every sequence point when the
+                        // PDB is written back.
+                        readerParameters.ReadSymbols = true;
                         readerParameters.SymbolReaderProvider = new PortablePdbReaderProvider();
                         readerParameters.SymbolStream = symbolStream;
                     }
@@ -80,6 +85,14 @@ namespace UniDecorator.CodeGen
                     {
                         var weaver = new DecoratorWeaver(assembly.MainModule, messages);
                         var changed = weaver.Process();
+                        if (weaver.HasFatalError)
+                        {
+                            // A method failed halfway through weaving, so the
+                            // in-memory assembly may be partially mutated.
+                            // Return the original assembly untouched instead
+                            // of shipping a half-woven one.
+                            return new ILPostProcessResult(null, messages);
+                        }
                         if (!changed)
                             return new ILPostProcessResult(null, messages);
 

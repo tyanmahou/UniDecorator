@@ -1,4 +1,4 @@
-﻿# UniDecorator
+# UniDecorator
 
 Unity で Python の decorator のような書き味を実現するライブラリです。
 メソッドに属性を付けるだけで、例外の自動 catch、ログ、リトライといった
@@ -242,3 +242,7 @@ ILPostProcessor チェーンは壊れません。ただしデコレートした�
   チェーン順序、再帰、static メソッド、`DecoratorContext`、
   例外の伝播／捕捉を検証します。Test Runner から実行できます
 
+## AI利用について
+
+本プロジェクトは、AIの支援を受けながら開発しています。
+設計の判断と動作確認は作者が行っています。

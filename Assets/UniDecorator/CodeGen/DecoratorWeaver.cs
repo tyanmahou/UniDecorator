@@ -32,6 +32,13 @@ namespace UniDecorator.CodeGen
         private int _counter;
         private MethodReference _getTypeFromHandle;
 
+        /// <summary>
+        /// True when a method failed after weaving had already started
+        /// mutating the module. The caller must discard the whole assembly
+        /// in that case instead of returning a half-woven one.
+        /// </summary>
+        public bool HasFatalError { get; private set; }
+
         public DecoratorWeaver(ModuleDefinition module, List<DiagnosticMessage> messages)
         {
             _module = module;
@@ -47,15 +54,23 @@ namespace UniDecorator.CodeGen
             {
                 foreach (var method in type.Methods.ToList())
                 {
+                    var mutated = false;
                     try
                     {
-                        if (ProcessMethod(method))
+                        if (ProcessMethod(method, () => mutated = true))
                             changed = true;
                     }
                     catch (Exception e)
                     {
                         AddMessage(DiagnosticType.Error,
                             "UniDecorator: failed to weave " + method.FullName + ": " + e);
+                        if (mutated)
+                        {
+                            // The module is partially mutated; stop here and
+                            // let the caller discard the whole assembly.
+                            HasFatalError = true;
+                            return changed;
+                        }
                     }
                 }
             }
@@ -75,13 +90,18 @@ namespace UniDecorator.CodeGen
         // Method processing
         // ------------------------------------------------------------------
 
-        private bool ProcessMethod(MethodDefinition method)
+        private bool ProcessMethod(MethodDefinition method, Action onMutationStarted)
         {
             var attributes = method.CustomAttributes.Where(IsDecoratorAttribute).ToList();
             if (attributes.Count == 0)
                 return false;
             if (method.IsConstructor || !method.HasBody)
+            {
+                AddMessage(DiagnosticType.Warning,
+                    "UniDecorator: skipping " + method.FullName +
+                    ": constructors and abstract/extern methods cannot be decorated.");
                 return false;
+            }
 
             if (!CheckSupported(method))
                 return false;
@@ -117,6 +137,7 @@ namespace UniDecorator.CodeGen
                 candidates.Add(candidate);
             }
 
+            onMutationStarted();
             var current = MoveBody(method);
             for (var i = attributes.Count - 1; i >= 0; i--)
             {
@@ -135,8 +156,12 @@ namespace UniDecorator.CodeGen
             string reason = null;
             if (method.HasGenericParameters)
                 reason = "generic methods are not supported";
-            else if (method.DeclaringType.HasGenericParameters)
+            else if (method.DeclaringType.HasGenericParameters ||
+                     (method.DeclaringType.DeclaringType != null &&
+                      method.DeclaringType.DeclaringType.HasGenericParameters))
                 reason = "methods on generic types are not supported";
+            else if (method.ReturnType.IsByReference)
+                reason = "ref return values are not supported";
             else if (method.DeclaringType.IsValueType)
                 reason = "methods on structs are not supported";
             else if (method.Parameters.Any(p => p.ParameterType.IsByReference))
@@ -624,7 +649,8 @@ namespace UniDecorator.CodeGen
             MethodDefinition method, TypeDefinition attributeDef, int index)
         {
             var field = new FieldDefinition(
-                "__decorator_" + Sanitize(method.Name) + "_" + index + "_" + Sanitize(attributeDef.Name),
+                "__decorator_" + Sanitize(method.Name) + "_" + index + "_" +
+                Sanitize(attributeDef.Name) + "_" + _counter++,
                 FieldAttributes.Private | FieldAttributes.Static,
                 _module.ImportReference(attributeDef));
             declaringType.Fields.Add(field);
@@ -712,7 +738,7 @@ namespace UniDecorator.CodeGen
 
             foreach (var prop in attribute.Properties)
             {
-                var setter = attributeDef.Properties.FirstOrDefault(p => p.Name == prop.Name)?.SetMethod;
+                var setter = FindProperty(attributeDef, prop.Name)?.SetMethod;
                 if (setter == null)
                     throw new InvalidOperationException("no setter for attribute property " + prop.Name);
                 il.Emit(OpCodes.Dup);
@@ -721,7 +747,7 @@ namespace UniDecorator.CodeGen
             }
             foreach (var fld in attribute.Fields)
             {
-                var fieldDef = attributeDef.Fields.FirstOrDefault(f => f.Name == fld.Name);
+                var fieldDef = FindField(attributeDef, fld.Name);
                 if (fieldDef == null)
                     throw new InvalidOperationException("no field for attribute argument " + fld.Name);
                 il.Emit(OpCodes.Dup);
@@ -732,6 +758,30 @@ namespace UniDecorator.CodeGen
             il.Emit(OpCodes.Stsfld, field);
             il.Append(ready);
             il.Emit(OpCodes.Ldsfld, field);
+        }
+
+        // Named attribute arguments may target a property/field declared
+        // on a base class of the attribute, so walk the inheritance chain.
+        private static PropertyDefinition FindProperty(TypeDefinition type, string name)
+        {
+            for (var t = type; t != null; t = BaseDefinition(t))
+            {
+                var property = t.Properties.FirstOrDefault(p => p.Name == name);
+                if (property != null)
+                    return property;
+            }
+            return null;
+        }
+
+        private static FieldDefinition FindField(TypeDefinition type, string name)
+        {
+            for (var t = type; t != null; t = BaseDefinition(t))
+            {
+                var field = t.Fields.FirstOrDefault(f => f.Name == name);
+                if (field != null)
+                    return field;
+            }
+            return null;
         }
 
         private void EmitForm1(ILProcessor il, MethodDefinition shell,
@@ -1078,22 +1128,40 @@ namespace UniDecorator.CodeGen
 
         private static OpCode StelemOpCode(TypeReference elemType)
         {
-            if (elemType.IsValueType)
+            if (!elemType.IsValueType)
+                return OpCodes.Stelem_Ref;
+
+            var name = elemType.FullName;
+            // Enum arrays store the underlying integral type; resolve it so
+            // e.g. a byte-backed enum uses stelem.i1, not stelem.i4.
+            var definition = elemType.Resolve();
+            if (definition != null && definition.IsEnum)
             {
-                switch (elemType.FullName)
-                {
-                    case "System.Int64":
-                    case "System.UInt64":
-                        return OpCodes.Stelem_I8;
-                    case "System.Single":
-                        return OpCodes.Stelem_R4;
-                    case "System.Double":
-                        return OpCodes.Stelem_R8;
-                    default:
-                        return OpCodes.Stelem_I4;
-                }
+                var underlying = definition.Fields.FirstOrDefault(f => f.Name == "value__");
+                if (underlying != null)
+                    name = underlying.FieldType.FullName;
             }
-            return OpCodes.Stelem_Ref;
+
+            switch (name)
+            {
+                case "System.Boolean":
+                case "System.SByte":
+                case "System.Byte":
+                    return OpCodes.Stelem_I1;
+                case "System.Char":
+                case "System.Int16":
+                case "System.UInt16":
+                    return OpCodes.Stelem_I2;
+                case "System.Int64":
+                case "System.UInt64":
+                    return OpCodes.Stelem_I8;
+                case "System.Single":
+                    return OpCodes.Stelem_R4;
+                case "System.Double":
+                    return OpCodes.Stelem_R8;
+                default:
+                    return OpCodes.Stelem_I4;
+            }
         }
 
         private void AddMessage(DiagnosticType type, string text)

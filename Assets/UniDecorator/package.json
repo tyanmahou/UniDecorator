@@ -1,7 +1,7 @@
-﻿{
+{
   "name": "com.tyanmahou.unidecorator",
   "displayName": "UniDecorator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "unity": "2022.3",
   "description": "Python-style method decorators for Unity, implemented with IL post-processing. Decorator selection and instantiation are resolved at weave time; no runtime reflection is used.",
   "keywords": [
@@ -11,8 +11,16 @@
     "weaving"
   ],
   "dependencies": {
+    "com.unity.nuget.mono-cecil": "1.11.6"
   },
   "author": {
     "name": "Tyanmahou"
-  }
+  },
+  "samples": [
+    {
+      "displayName": "Decorator Samples",
+      "description": "Copy-ready sample decorators: AutoCatch, Log, Retry, LogArgs, RequirePositive and usage examples.",
+      "path": "Samples~"
+    }
+  ]
 }
