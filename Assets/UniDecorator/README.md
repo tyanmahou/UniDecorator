@@ -30,7 +30,7 @@ public void Start() { /* Unity のメッセージ関数にもそのまま付け�
   文字列定数として埋め込まれます
 - **IL2CPP でも動作する設計**。ウィービングは IL2CPP 変換より前に行われるため、
   AOT ビルドでもそのまま使えるはずで、リフレクション前提の実装でありがちな
-  ストリッピング問題もありません。ただし v2 では IL2CPP 実機ビルドは未確認です
+  ストリッピング問題もありません。ただし IL2CPP 実機ビルドは未確認です
 - **Runtime の依存なし**。`UniDecorator.Runtime` は UnityEngine にも依存しません。
   CodeGen 側は `Unity.CompilationPipeline.Common`（Unity Editor 同梱）と
   Mono.Cecil（`com.unity.nuget.mono-cecil`、パッケージ依存として宣言済み）を
@@ -39,7 +39,7 @@ public void Start() { /* Unity のメッセージ関数にもそのまま付け�
 ## 動作環境
 
 - Unity 2022.3 以降を想定
-- **v2 は実験的リリースです**。Unity 同梱 Roslyn + Mono.Cecil のハーネスで
+- **実験的リリースです**。Unity 同梱 Roslyn + Mono.Cecil のハーネスで
   ウィービングと実行を確認していますが、Unity 実機でのコンパイル、
   Test Runner、IL2CPP ビルドでの確認はまだ済んでいません
 - C# 9（Unity 標準）
@@ -260,22 +260,6 @@ ILPostProcessor チェーンは壊れません。ただしデコレートした�
   その場合はメンバを public にするか、デコレータを対象と同じ
   アセンブリに定義してください（同一アセンブリ内なら private フィールド等も
   そのまま使えます）
-
-## v1 からの移行
-
-v2 でデコレータの書き方が変わりました（破壊的変更です）。
-v1 の形1（型付き引数）／形2（bind 済み `proceed`）／形3（`object[]`）と
-`DecoratorContext` は廃止され、`Decorate(InvocationContext ctx)` に
-統一されています。
-
-```csharp
-// v1
-public void Decorate(Action proceed) { proceed(); }
-public TResult Decorate<TResult>(Func<TResult> proceed) { return proceed(); }
-
-// v2（1定義で両方をカバー）
-public override void Decorate(InvocationContext ctx) { ctx.Proceed(); }
-```
 
 ## 構成
 
