@@ -5,28 +5,28 @@ namespace UniDecorator
     /// <summary>
     /// Base class for method decorators.
     ///
-    /// A decorator is an attribute class that defines one or more public
-    /// instance methods named "Decorate". At compile time the IL post
-    /// processor inspects the decorated method's signature and selects the
-    /// best matching Decorate overload, in this priority order:
+    /// A decorator is an attribute class that overrides Decorate:
     ///
-    ///   Form 1 (typed arguments):
-    ///     TResult Decorate<T1, TResult>(Func<T1, TResult> proceed, T1 arg)
-    ///     void    Decorate<T1>(Action<T1> proceed, T1 arg)
-    ///     (any arity; concrete non-generic overloads also work)
+    ///     public override void Decorate(InvocationContext ctx)
+    ///     {
+    ///         // before
+    ///         ctx.Proceed();
+    ///         // after
+    ///     }
     ///
-    ///   Form 2 (arguments pre-bound into proceed):
-    ///     TResult Decorate<TResult>(Func<TResult> proceed)
-    ///     void    Decorate(Action proceed)
-    ///     One definition covers every method with that return kind,
-    ///     regardless of its arguments.
+    /// At compile time the IL post processor moves the decorated method's
+    /// body to a generated method and inlines the Decorate body into the
+    /// shell that keeps the original name and signature. Every use of the
+    /// InvocationContext placeholder is replaced with direct IL (see
+    /// InvocationContext), so no delegate, closure, argument array or
+    /// context object is allocated and no reflection is used at runtime.
     ///
-    ///   Form 3 (object fallback, the Python *args equivalent):
-    ///     object Decorate(Func<object[], object> proceed, object[] args)
-    ///
-    /// The selection, the generic instantiation and the attribute instance
-    /// creation are all emitted as plain IL by the weaver. Nothing is
-    /// resolved through reflection at runtime.
+    /// The same Decorate definition covers void and value-returning
+    /// methods with any argument list. Arguments and the result are
+    /// accessed through the context with compile-time type checking:
+    /// ctx.Args[index].Get&lt;T&gt;(), ctx.Args["name"].Set(value),
+    /// foreach (var arg in ctx.Args), ctx.GetResult&lt;T&gt;(),
+    /// ctx.SetResult(value).
     ///
     /// Decorator instances are created once per decorated method and
     /// cached, so decorator classes must be stateless across calls
@@ -35,5 +35,11 @@ namespace UniDecorator
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = false)]
     public abstract class DecoratorAttribute : Attribute
     {
+        /// <summary>
+        /// Wraps one invocation of the decorated method. Call
+        /// ctx.Proceed() where the original body should run; it may be
+        /// called zero times (skip), once, or many times (retry).
+        /// </summary>
+        public abstract void Decorate(InvocationContext ctx);
     }
 }

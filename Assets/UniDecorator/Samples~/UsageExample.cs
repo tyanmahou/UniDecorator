@@ -10,8 +10,9 @@ namespace UniDecorator.Samples
     /// </summary>
     public class UsageExample : MonoBehaviour
     {
-        // The original use case: void methods with all kinds of arguments.
-        // One Form 2 Decorate on AutoCatch covers every one of them.
+        // The original use case: any arguments, any return type.
+        // One Decorate definition on AutoCatch covers every one of them,
+        // and a throwing body leaves the result at its default value.
         [AutoCatch]
         public void Save(string slot, int version)
         {
@@ -24,8 +25,15 @@ namespace UniDecorator.Samples
             // Exceptions are swallowed silently.
         }
 
-        [Log("Loading")]
+        [AutoCatch]
         public int Load(string slot)
+        {
+            // If this throws, Load returns default(int) instead.
+            return 42;
+        }
+
+        [Log("Loading")]
+        public int LoadWithLog(string slot)
         {
             return 42;
         }
@@ -38,22 +46,22 @@ namespace UniDecorator.Samples
     }
 
     /// <summary>
-    /// Form 2 + DecoratorContext: the trailing context parameter receives
-    /// compile-time information about the decorated method (here: its
-    /// original name), baked in as string constants by the weaver.
+    /// The context carries compile-time information about the decorated
+    /// method (here: its original name), baked in as string constants
+    /// by the weaver.
     /// </summary>
     public sealed class TraceAttribute : DecoratorAttribute
     {
-        public void Decorate(Action proceed, DecoratorContext context)
+        public override void Decorate(InvocationContext ctx)
         {
-            Debug.Log("Entering " + context.MethodName);
-            proceed();
+            Debug.Log("Entering " + ctx.MethodName);
+            ctx.Proceed();
         }
     }
 
     /// <summary>
     /// A custom decorator, written in plain C#.
-    /// Form 2 overloads only, so it applies to any argument list.
+    /// Proceed may be called any number of times.
     /// </summary>
     public sealed class RetryAttribute : DecoratorAttribute
     {
@@ -64,13 +72,13 @@ namespace UniDecorator.Samples
             _count = count;
         }
 
-        public void Decorate(Action proceed)
+        public override void Decorate(InvocationContext ctx)
         {
             for (var i = 0; ; i++)
             {
                 try
                 {
-                    proceed();
+                    ctx.Proceed();
                     return;
                 }
                 catch when (i < _count)
@@ -78,46 +86,35 @@ namespace UniDecorator.Samples
                 }
             }
         }
-
-        public TResult Decorate<TResult>(Func<TResult> proceed)
-        {
-            for (var i = 0; ; i++)
-            {
-                try
-                {
-                    return proceed();
-                }
-                catch when (i < _count)
-                {
-                }
-            }
-        }
     }
 
     /// <summary>
-    /// A Form 3 (object fallback) decorator: the right tool when the
-    /// decorator actually wants to inspect all argument values.
+    /// Inspecting all argument values: foreach over ctx.Args becomes a
+    /// loop over a hidden index and each access a switch over the real
+    /// arguments, so no object[] is ever created. Value-type arguments
+    /// are boxed only because they are read as object here.
     /// </summary>
     public sealed class LogArgsAttribute : DecoratorAttribute
     {
-        public object Decorate(Func<object[], object> proceed, object[] args)
+        public override void Decorate(InvocationContext ctx)
         {
-            Debug.Log("args: " + string.Join(", ", args));
-            return proceed(args);
+            foreach (var arg in ctx.Args)
+                Debug.Log(arg.Name + ": " + arg.Get<object>());
+            ctx.Proceed();
         }
     }
 
     /// <summary>
-    /// A Form 1 (typed arguments) decorator: arguments arrive typed,
-    /// with no boxing. One overload per arity you want to support.
+    /// Inspecting and rewriting a typed argument. The index and type are
+    /// validated at weave time; a mismatch is a compile error.
     /// </summary>
     public sealed class RequirePositiveAttribute : DecoratorAttribute
     {
-        public void Decorate<T1>(Action<T1> proceed, T1 arg)
+        public override void Decorate(InvocationContext ctx)
         {
-            if (arg is int i && i <= 0)
-                return; // Skip the call entirely.
-            proceed(arg);
+            if (ctx.Args[0].Get<int>() <= 0)
+                return; // Skip the call entirely; result stays default.
+            ctx.Proceed();
         }
     }
 }

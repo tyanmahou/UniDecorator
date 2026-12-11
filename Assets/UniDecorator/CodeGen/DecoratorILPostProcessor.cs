@@ -15,10 +15,11 @@ namespace UniDecorator.CodeGen
     /// assemblies: names starting with "Unity." and ending with ".CodeGen"
     /// automatically reference Unity.CompilationPipeline.Common.
     ///
-    /// Everything the weaver emits is plain IL: decorator overload
-    /// selection, generic instantiation and attribute instance creation
-    /// are all resolved here, at compile time. The woven code contains no
-    /// reflection calls.
+    /// Everything the weaver emits is plain IL: the Decorate body is
+    /// inlined into the decorated method and every InvocationContext
+    /// placeholder use is replaced here, at compile time. The woven code
+    /// contains no reflection calls and allocates nothing for the
+    /// decorator machinery itself.
     /// </summary>
     public sealed class DecoratorILPostProcessor : ILPostProcessor
     {
@@ -107,8 +108,8 @@ namespace UniDecorator.CodeGen
                             }
                             assembly.Write(outStream, writerParameters);
                             // Note: sequence points of decorated methods are
-                            // lost (their bodies are moved); other methods
-                            // keep theirs.
+                            // lost (their bodies are moved and the Decorate
+                            // body is transplanted); other methods keep theirs.
                             return new ILPostProcessResult(
                                 new InMemoryAssembly(
                                     outStream.ToArray(),

@@ -1,9 +1,9 @@
 {
   "name": "com.tyanmahou.unidecorator",
   "displayName": "UniDecorator",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "unity": "2022.3",
-  "description": "Python-style method decorators for Unity, implemented with IL post-processing. Decorator selection and instantiation are resolved at weave time; no runtime reflection is used.",
+  "description": "Python-style method decorators for Unity, implemented with IL post-processing. Decorate bodies are inlined into the decorated method; no delegate, closure or context allocation, and no runtime reflection.",
   "keywords": [
     "decorator",
     "aop",

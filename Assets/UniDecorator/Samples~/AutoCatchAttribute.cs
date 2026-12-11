@@ -9,22 +9,21 @@ namespace UniDecorator
     ///
     /// Catches every exception thrown by the decorated method, logs it with
     /// <see cref="Debug.LogException(Exception)"/> and swallows it.
-    ///
-    /// Implemented with a single Form 2 Decorate (arguments pre-bound), so
-    /// it can be applied to any void method whatever its arguments are.
-    /// Methods with a return value need their own decorator for now
-    /// (return a fallback from a Form 2 generic Decorate instead).
+    /// Works on void and value-returning methods with any arguments:
+    /// when the body throws, the result stays at its default value.
+    /// The woven code is the same try/catch you would write by hand,
+    /// with no delegate or closure allocation.
     /// </summary>
     public sealed class AutoCatchAttribute : DecoratorAttribute
     {
         /// <summary>Set to false to swallow silently: [AutoCatch(Log = false)]</summary>
         public bool Log { get; set; } = true;
 
-        public void Decorate(Action proceed)
+        public override void Decorate(InvocationContext ctx)
         {
             try
             {
-                proceed();
+                ctx.Proceed();
             }
             catch (Exception e)
             {
